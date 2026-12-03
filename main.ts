@@ -1,55 +1,48 @@
-// Boost make.fun's newest posts on X — entry program.
+// Entry program for the make.fun bounty "Boost make.fun's newest posts
+// on X" (boost-x-daily-20261203-0800).
 //
-// The entry itself is the list of X posts in POSTS.json, which sits beside
-// this file in the repository root. The grader runs this program twice and
-// expects the same bytes out both times, so the whole job is deliberately
-// boring: read POSTS.json, check it has the shape the bounty asks for, and
-// copy it untouched into the output directory. Nothing here talks to the
-// network and nothing is scored on what this program writes; make.fun reads
-// POSTS.json from the repository itself.
+// The real entry is POSTS.json in this directory: the four X posts that
+// quote @makefunai pool posts for this round. This program's only job is
+// to hand that file to the grader unchanged. It reads POSTS.json from the
+// bot directory, refuses the run if the file does not have the shape the
+// bounty requires, copies it into the output directory, and reads the copy
+// back to prove the bytes survived. It never touches the network, and two
+// runs always produce the same output.
 
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url));
+const root = dirname(fileURLToPath(import.meta.url));
+const botDir = process.env.MAKEFUN_BOT_DIR ?? root;
+const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 
-// The runner hands us the repository in MAKEFUN_BOT_DIR and a place to write
-// in MAKEFUN_OUTPUT_DIR; both are plain paths (data, not code), and each has
-// a sensible default when the program is run by hand.
-const botDir = process.env.MAKEFUN_BOT_DIR ?? here;
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+const file = join(botDir, "POSTS.json");
+const data: unknown = JSON.parse(readFileSync(file, "utf8"));
 
-const source = join(botDir, "POSTS.json");
-const parsed: unknown = JSON.parse(readFileSync(source, "utf8"));
-
-if (
-  typeof parsed !== "object" ||
-  parsed === null ||
-  !Array.isArray((parsed as { posts?: unknown }).posts)
-) {
-  throw new Error("POSTS.json must be an object of the form {\"posts\": [...]}");
+if (typeof data !== "object" || data === null) {
+  throw new Error("POSTS.json must hold an object like {\"posts\": [...]}");
 }
-
-const posts = (parsed as { posts: unknown[] }).posts;
-if (posts.length < 1 || posts.length > 4) {
-  throw new Error(`POSTS.json must name 1 to 4 posts, found ${posts.length}`);
+const list = (data as { posts?: unknown }).posts;
+if (!Array.isArray(list) || list.length < 1 || list.length > 4) {
+  throw new Error("POSTS.json must list between 1 and 4 posts");
 }
-for (const post of posts) {
-  if (typeof post !== "string" || !/^https:\/\/(x|twitter)\.com\/[^/]+\/status\/\d+$/.test(post.split(/[?#]/)[0])) {
-    throw new Error(`POSTS.json holds an address that is not an X post: ${String(post)}`);
+const postUrl = /^https:\/\/(x|twitter)\.com\/[^/]+\/status\/\d+$/;
+const seen = new Set<string>();
+for (const item of list) {
+  const clean = typeof item === "string" ? item.split(/[?#]/)[0] : "";
+  if (!postUrl.test(clean)) {
+    throw new Error(`not an X post address: ${String(item)}`);
   }
+  if (seen.has(clean)) {
+    throw new Error(`the same post is listed twice: ${clean}`);
+  }
+  seen.add(clean);
 }
 
-mkdirSync(outputDir, { recursive: true });
-const target = join(outputDir, "POSTS.json");
-copyFileSync(source, target);
-
-// Read the copy back and compare bytes: the run only counts when the output
-// is exactly the file the repository ships, so a short or torn write fails
-// loudly here instead of silently at grading time.
-const shipped = readFileSync(source);
-const written = readFileSync(target);
-if (!shipped.equals(written)) {
-  throw new Error("the copied POSTS.json differs from the repository's file");
+mkdirSync(outDir, { recursive: true });
+const dest = join(outDir, "POSTS.json");
+copyFileSync(file, dest);
+if (!readFileSync(file).equals(readFileSync(dest))) {
+  throw new Error("the output POSTS.json does not match the shipped file");
 }
